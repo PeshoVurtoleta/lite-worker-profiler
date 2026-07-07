@@ -1,0 +1,61 @@
+{
+  "name": "@zakkster/lite-worker-profiler",
+  "version": "1.0.0",
+  "author": "Zahary Shinikchiev <shinikchiev@yahoo.com>",
+  "description": "Structured-clone cost measurement and SharedArrayBuffer-based cross-thread timeline alignment. postMessage serialization cost made visible.",
+  "type": "module",
+  "sideEffects": false,
+  "main": "./WorkerProfiler.js",
+  "module": "./WorkerProfiler.js",
+  "types": "./WorkerProfiler.d.ts",
+  "exports": {
+    ".": {
+      "types": "./WorkerProfiler.d.ts",
+      "node": "./WorkerProfiler.js",
+      "import": "./WorkerProfiler.js",
+      "default": "./WorkerProfiler.js"
+    }
+  },
+  "files": [
+    "WorkerProfiler.js",
+    "WorkerProfiler.d.ts",
+    "README.md",
+    "CHANGELOG.md",
+    "llms.txt",
+    "LICENSE"
+  ],
+  "scripts": {
+    "test": "node --test"
+  },
+  "keywords": [
+    "worker",
+    "postMessage",
+    "structured-clone",
+    "profiler",
+    "SharedArrayBuffer",
+    "clock-sync",
+    "performance",
+    "serialization",
+    "lite"
+  ],
+  "publishConfig": {
+    "access": "public"
+  },
+  "license": "MIT",
+  "homepage": "https://github.com/PeshoVurtoleta/lite-worker-profiler#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/PeshoVurtoleta/lite-worker-profiler.git"
+  },
+  "bugs": {
+    "url": "https://github.com/PeshoVurtoleta/lite-worker-profiler/issues",
+    "email": "shinikchiev@yahoo.com"
+  },
+  "funding": {
+    "type": "github",
+    "url": "https://github.com/sponsors/PeshoVurtoleta"
+  },
+  "engines": {
+    "node": ">=18"
+  }
+}

@@ -1,0 +1,43 @@
+# @zakkster/lite-worker-profiler
+
+Structured-clone cost measurement and SAB-based cross-thread timeline alignment.
+
+## Two primitives
+
+1. createMessageProfiler -- measure structuredClone cost per payload,
+   wrap postMessage to record in a preallocated ring buffer.
+   measure(data) -> { cloneMs, bytes }  (one clone; safe for hot paths)
+   wrap(worker) -> patches postMessage, auto-records every send.
+   Note: wrap() clones twice per send (once for cloneMs, once inside
+   real postMessage for postMs), so profiled postMessage is ~2x slower
+   than unwrapped. Both measure() and wrap() silently return cloneMs=0
+   on non-cloneable payloads.
+   getMessages() / summary() -> cold-path reads.
+
+2. syncClock / workerSyncClock -- NTP-style clock offset via SAB + Atomics.
+   Main calls syncClock(sab), worker calls workerSyncClock(sab).
+   Returns { offsetMs, rttMs, rounds } where offsetMs and rttMs come from
+   the SAME round (median-RTT sample). Worker uses Atomics.wait on both
+   handshake halves (not busy-wait) so fast back-to-back rounds can't
+   miss the IDLE transition. Wake-latency asymmetry (waking a busy main
+   thread is slower than waking an idle worker) skews the offset under
+   heavy main-thread load; run syncClock during quiescent periods for
+   the cleanest reading.
+
+## SAB layout (40 bytes)
+
+Int32[0] = sync flag (0=idle, 1=main_ready, 2=worker_done)
+Int32[1] = round count
+Float64[1] = main_t
+Float64[2] = worker_t
+Float64[3] = computed offset
+
+## Usage
+
+Main: const profiler = createMessageProfiler();
+      const wrapped = profiler.wrap(worker);
+      wrapped.postMessage(data);  // auto-measured
+
+Clock: const sab = createSyncBuffer();
+       worker.postMessage({ sab }); // transfer
+       const { offsetMs } = await syncClock(sab);

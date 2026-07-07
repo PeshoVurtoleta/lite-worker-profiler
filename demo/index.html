@@ -1,0 +1,699 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>lite-worker-profiler 1.0.0 -- postMessage cost, made visible</title>
+<style>
+  :root {
+    --bg:        #05100a;
+    --bg:        oklch(0.16 0.03 165);
+    --panel:     #0a1a10;
+    --panel:     oklch(0.21 0.035 165);
+    --grid:      #1f6f4529;
+    --grid:      oklch(0.55 0.11 165 / 0.16);
+    --ink:       #7df7c8;
+    --ink:       oklch(0.90 0.15 168);
+    --ink-dim:   #3f9c78;
+    --ink-dim:   oklch(0.68 0.09 168);
+    --ink-faint: #2a6f56;
+    --ink-faint: oklch(0.52 0.06 168);
+    --warn:      #ffb454;
+    --warn:      oklch(0.82 0.15 68);
+    --fail:      #ff6b6b;
+    --fail:      oklch(0.68 0.18 25);
+    --pass:      #7df7c8;
+    --pass:      oklch(0.90 0.15 168);
+    --violet:    #bb86fc;
+    --violet:    oklch(0.73 0.17 300);
+    --cyan:      #4ecdc4;
+    --cyan:      oklch(0.80 0.12 190);
+    --edge:      #2f5a4e80;
+    --edge:      oklch(0.42 0.06 168 / 0.5);
+    --edge-hi:   #4f8a7440;
+    --edge-hi:   oklch(0.55 0.08 168 / 0.5);
+    --r:         0.5rem;
+    --mono:      ui-monospace, "SF Mono", "JetBrains Mono", "Cascadia Code", Menlo, Consolas, monospace;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; }
+  body {
+    background:
+      linear-gradient(transparent 0 calc(1.5rem - 1px), var(--grid) calc(1.5rem - 1px) 1.5rem),
+      linear-gradient(90deg, transparent 0 calc(1.5rem - 1px), var(--grid) calc(1.5rem - 1px) 1.5rem),
+      var(--bg);
+    background-size: 1.5rem 1.5rem;
+    color: var(--ink); font-family: var(--mono); font-size: 0.9rem; line-height: 1.5;
+    padding: 1.5rem; -webkit-font-smoothing: antialiased;
+  }
+  .wrap { max-width: 66rem; margin: 0 auto; }
+  header { border-bottom: 1px solid var(--edge); padding-bottom: 0.9rem; margin-bottom: 1.2rem; }
+  h1 { font-size: 1.15rem; margin: 0 0 0.2rem; letter-spacing: 0.02em; }
+  h1 .v { color: var(--ink-faint); font-weight: 400; }
+  .sub { color: var(--ink-dim); font-size: 0.82rem; max-width: 52rem; }
+  code { color: var(--ink); background: color-mix(in oklab, var(--ink) 10%, transparent); padding: 0 0.25rem; border-radius: 3px; }
+
+  #tabs { display: flex; gap: 0.4rem; margin-bottom: 1rem; flex-wrap: wrap; }
+  #tabs button {
+    font: inherit; color: var(--ink-dim); background: transparent; border: 1px solid var(--edge);
+    border-radius: var(--r); padding: 0.4rem 0.9rem; cursor: pointer; letter-spacing: 0.04em;
+    font-size: 0.74rem; text-transform: uppercase;
+  }
+  #tabs button.active { color: var(--bg); background: var(--ink); border-color: var(--ink); }
+  @media (hover: hover) { #tabs button:hover:not(.active) { color: var(--ink); border-color: var(--ink-faint); } }
+  .scene { display: none; }
+  .scene.active { display: block; }
+
+  .card { background: var(--panel); border: 1px solid var(--edge); border-radius: var(--r); padding: 0.9rem 1rem; margin-bottom: 1rem; }
+  .card h2 { font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.12em; color: var(--ink-faint); margin: 0 0 0.7rem; font-weight: 600; display: flex; justify-content: space-between; align-items: baseline; gap: 0.5rem; }
+  .card h2 .r { color: var(--ink-dim); font-weight: 400; letter-spacing: 0; text-transform: none; text-align: right; }
+  .cols { display: grid; grid-template-columns: minmax(0, 1fr) 22rem; gap: 1rem; align-items: start; }
+  @media (max-width: 56rem) { .cols { grid-template-columns: 1fr; } }
+
+  canvas { display: block; width: 100%; border-radius: calc(var(--r) - 2px); background: var(--bg); }
+  .scope { height: 13rem; }
+  .cal { color: var(--ink-faint); font-size: 0.72rem; margin-top: 0.5rem; display: flex; gap: 1rem; flex-wrap: wrap; }
+  .cal .k { color: var(--ink-dim); }
+
+  .chips { display: flex; flex-wrap: wrap; gap: 0.4rem; margin-bottom: 0.8rem; }
+  .chips button {
+    font: inherit; color: var(--ink-dim); background: transparent; border: 1px solid var(--edge);
+    border-radius: var(--r); padding: 0.35rem 0.65rem; cursor: pointer; font-size: 0.74rem;
+    display: flex; align-items: center; gap: 0.4rem;
+  }
+  .chips button.active { color: var(--bg); background: var(--ink); border-color: var(--ink); }
+  .chips button.active .dot { background: var(--bg); }
+  .chips .dot { width: 0.5rem; height: 0.5rem; border-radius: 50%; background: var(--ink); flex-shrink: 0; }
+  .chips .dot.warn { background: var(--warn); }
+  .chips .dot.fail { background: var(--fail); }
+  .chips .dot.violet { background: var(--violet); }
+  .chips .dot.cyan { background: var(--cyan); }
+  @media (hover: hover) { .chips button:hover:not(.active) { color: var(--ink); border-color: var(--ink-faint); } }
+
+  .row-toolbar { display: flex; gap: 0.4rem; flex-wrap: wrap; margin-bottom: 0.4rem; }
+  .btn {
+    font: inherit; color: var(--bg); background: var(--ink); border: 1px solid var(--ink);
+    border-radius: var(--r); padding: 0.4rem 0.8rem; cursor: pointer; font-size: 0.78rem;
+  }
+  .btn.sec { background: transparent; color: var(--ink-dim); border-color: var(--edge); }
+  @media (hover: hover) {
+    .btn:hover { background: var(--ink-dim); border-color: var(--ink-dim); }
+    .btn.sec:hover { color: var(--ink); border-color: var(--ink-faint); background: transparent; }
+  }
+
+  .sliders { display: grid; gap: 0.5rem; margin-bottom: 0.8rem; }
+  .sliders label { color: var(--ink-dim); font-size: 0.76rem; display: flex; align-items: center; gap: 0.5rem; justify-content: space-between; }
+  .sliders label .name { min-width: 6rem; }
+  .sliders label .val { color: var(--ink); min-width: 3.5rem; text-align: right; font-variant-numeric: tabular-nums; }
+  input[type=range] { accent-color: var(--ink); flex: 1; min-width: 0; }
+
+  .metrics { font-size: 0.78rem; color: var(--ink-dim); }
+  .metrics .row { display: grid; grid-template-columns: 9rem 1fr; gap: 0.5rem; padding: 0.2rem 0; border-top: 1px solid var(--edge); }
+  .metrics .row:first-child { border-top: none; }
+  .metrics .row .lbl { color: var(--ink-faint); }
+  .metrics .row .val { color: var(--ink); font-variant-numeric: tabular-nums; text-align: right; }
+
+  table { width: 100%; border-collapse: collapse; font-size: 0.74rem; font-variant-numeric: tabular-nums; }
+  th { text-align: left; color: var(--ink-faint); font-weight: 600; font-size: 0.66rem; text-transform: uppercase; letter-spacing: 0.06em; padding: 0.25rem 0.4rem 0.25rem 0; }
+  td { padding: 0.25rem 0.4rem 0.25rem 0; border-top: 1px solid var(--edge); color: var(--ink-dim); }
+  td.val { color: var(--ink); }
+  td.tag { color: var(--violet); }
+  .msg-tbl { max-height: 14rem; overflow-y: auto; }
+
+  .note { color: var(--ink-faint); font-size: 0.72rem; margin-top: 0.6rem; line-height: 1.55; }
+
+  .flow svg { display: block; width: 100%; height: auto; }
+  .flow .box { fill: var(--panel); stroke: var(--edge-hi); stroke-width: 1.2; }
+  .flow .box.hot { stroke: var(--ink); stroke-width: 2; }
+  .flow .lbl { fill: var(--ink-dim); font: 600 11px var(--mono); text-anchor: middle; }
+  .flow .lbl.hot { fill: var(--ink); }
+  .flow .arrow { stroke: var(--ink-faint); stroke-width: 1.2; fill: none; }
+  .flow .arrow.hot { stroke: var(--ink); }
+  .flow .head { fill: var(--ink-faint); }
+  .flow .head.hot { fill: var(--ink); }
+  .flow .lane { fill: var(--ink-faint); font: 600 0.7rem var(--mono); }
+
+  .banner { padding: 0.7rem 0.9rem; border-radius: var(--r); border: 1px dashed var(--warn); color: var(--warn); font-size: 0.78rem; margin-bottom: 1rem; }
+  .banner.ok { border-color: var(--pass); color: var(--pass); }
+
+  .led { display: inline-flex; align-items: center; gap: 0.5rem; font-size: 0.76rem; color: var(--ink-dim); text-transform: uppercase; letter-spacing: 0.08em; }
+  .led .lamp { width: 0.7rem; height: 0.7rem; border-radius: 50%; background: var(--ink-faint); box-shadow: 0 0 0.4rem var(--ink-faint); }
+  .led.on .lamp { background: var(--pass); box-shadow: 0 0 0.6rem var(--pass); }
+  .led.busy .lamp { background: var(--warn); box-shadow: 0 0 0.6rem var(--warn); animation: pulse 0.8s ease-in-out infinite; }
+  @keyframes pulse { 0%,100% { opacity: 1 } 50% { opacity: 0.4 } }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>lite-worker-profiler <span class="v">1.0.0 -- postMessage cost, made visible</span></h1>
+    <p class="sub">
+      Two independent primitives, one file. <b>Scene 1</b> profiles
+      <code>structuredClone</code> cost for real payloads sent through a live
+      inline Worker. <b>Scene 2</b> exchanges timestamps over
+      <code>SharedArrayBuffer</code> to align the main-thread and worker
+      timelines (requires cross-origin isolation).
+    </p>
+  </header>
+
+  <nav id="tabs">
+    <button data-scene="msg" class="active">1. Message profiler</button>
+    <button data-scene="sync">2. Clock sync</button>
+  </nav>
+
+  <!-- ===== SCENE 1: Message profiler ===== -->
+  <section class="scene active" data-scene="msg">
+    <div class="cols">
+      <div>
+        <div class="card">
+          <h2>Scope <span class="r">clone (green) + post (violet), ms per message</span></h2>
+          <canvas id="scope" class="scope"></canvas>
+          <div class="cal">
+            <span>messages <span class="k" id="calCount">0</span></span>
+            <span>range <span class="k" id="calRange">0 ms</span></span>
+            <span>worker <span class="k" id="calWorker">--</span></span>
+          </div>
+        </div>
+
+        <div class="card">
+          <h2>Recent messages <span class="r">newest first</span></h2>
+          <div class="msg-tbl">
+            <table>
+              <thead>
+                <tr><th>payload</th><th>bytes</th><th>clone ms</th><th>post ms</th></tr>
+              </thead>
+              <tbody id="msgRows"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+
+      <div>
+        <div class="card">
+          <h2>Payloads</h2>
+          <div class="chips" id="payloadChips"></div>
+          <div class="row-toolbar">
+            <button class="btn" id="btnSend">Send 1</button>
+            <button class="btn" id="btnSend10">Send x10</button>
+            <button class="btn sec" id="btnReset">Reset</button>
+          </div>
+          <p class="note">
+            Each send pushes the payload through the wrapped <code>postMessage</code>.
+            The Worker echoes it back so you can observe both directions in the log.
+            <code>wrap()</code> clones twice per send (once for <code>cloneMs</code>,
+            once inside real <code>postMessage</code>), so profiled sends are
+            ~2x slower than unwrapped -- an unavoidable cost of separating
+            the two numbers. Use <code>measure()</code> for a one-shot clone
+            cost without the double-clone tax.
+          </p>
+        </div>
+
+        <div class="card">
+          <h2>Summary <span class="r">from <code>profiler.summary()</code></span></h2>
+          <div class="metrics">
+            <div class="row"><span class="lbl">count</span><span class="val" id="sCount">0</span></div>
+            <div class="row"><span class="lbl">total bytes</span><span class="val" id="sBytes">0</span></div>
+            <div class="row"><span class="lbl">total clone ms</span><span class="val" id="sTotalClone">0.00</span></div>
+            <div class="row"><span class="lbl">avg clone ms</span><span class="val" id="sAvgClone">0.00</span></div>
+            <div class="row"><span class="lbl">max clone ms</span><span class="val" id="sMaxClone">0.00</span></div>
+            <div class="row"><span class="lbl">avg post ms</span><span class="val" id="sAvgPost">0.00</span></div>
+            <div class="row"><span class="lbl">max post ms</span><span class="val" id="sMaxPost">0.00</span></div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ===== SCENE 2: Clock sync ===== -->
+  <section class="scene" data-scene="sync">
+    <div id="isoBanner"></div>
+
+    <div class="cols">
+      <div>
+        <div class="card">
+          <h2>NTP-style exchange <span class="r">40-byte SharedArrayBuffer</span></h2>
+          <div class="flow">
+            <svg viewBox="0 0 660 220" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Clock sync protocol">
+              <defs>
+                <marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+                  <path d="M0,0 L10,5 L0,10 z" class="head"/>
+                </marker>
+                <marker id="ah-hot" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+                  <path d="M0,0 L10,5 L0,10 z" class="head hot"/>
+                </marker>
+              </defs>
+
+              <text class="lane" x="4" y="22">main</text>
+              <text class="lane" x="4" y="198">worker</text>
+
+              <g class="box" id="fMain0"><rect x="24"  y="32" width="120" height="30" rx="6"/></g>
+              <text class="lbl" id="fMain0L" x="84" y="51">mainT0 = now()</text>
+
+              <g class="box" id="fMain1"><rect x="164" y="32" width="120" height="30" rx="6"/></g>
+              <text class="lbl" id="fMain1L" x="224" y="51">store MAIN_READY</text>
+
+              <g class="box"    id="fMain2"><rect x="304" y="32" width="120" height="30" rx="6"/></g>
+              <text class="lbl" id="fMain2L" x="364" y="51">await WORKER_DONE</text>
+
+              <g class="box"    id="fMain3"><rect x="444" y="32" width="120" height="30" rx="6"/></g>
+              <text class="lbl" id="fMain3L" x="504" y="51">offset = midT - workerT</text>
+
+              <g class="box"    id="fMain4"><rect x="584" y="32" width="60"  height="30" rx="6"/></g>
+              <text class="lbl" id="fMain4L" x="614" y="51">IDLE</text>
+
+              <g class="box"    id="fW0"><rect x="164" y="168" width="120" height="30" rx="6"/></g>
+              <text class="lbl" id="fW0L" x="224" y="187">wake, workerT = now()</text>
+
+              <g class="box"    id="fW1"><rect x="304" y="168" width="120" height="30" rx="6"/></g>
+              <text class="lbl" id="fW1L" x="364" y="187">store WORKER_DONE</text>
+
+              <path class="arrow" id="fA1" d="M84,62  L84,164 L164,164 L164,168"  marker-end="url(#ah)"/>
+              <path class="arrow" id="fA2" d="M284,183 L304,183"                     marker-end="url(#ah)"/>
+              <path class="arrow" id="fA3" d="M364,168 L364,80 L444,80 L444,62"     marker-end="url(#ah)"/>
+              <path class="arrow" id="fA4" d="M564,47 L584,47"                       marker-end="url(#ah)"/>
+            </svg>
+          </div>
+          <p class="note">
+            One round. Main and worker exchange timestamps through
+            <code>Atomics.store</code> / <code>Atomics.wait</code> /
+            <code>Atomics.notify</code>. Assuming symmetric latency,
+            <code>offset = (mainT0 + mainT1)/2 - workerT</code>. Run
+            <code>rounds</code> exchanges and take the median for
+            robustness against scheduling jitter.
+          </p>
+        </div>
+      </div>
+
+      <div>
+        <div class="card">
+          <h2>Live sync <span class="r"><span class="led" id="ledSync"><span class="lamp"></span><span id="ledText">IDLE</span></span></span></h2>
+          <div class="sliders">
+            <label><span class="name">rounds</span>
+              <input type="range" id="sRounds" min="1" max="20" value="5" step="1">
+              <span class="val" id="sRoundsVal">5</span></label>
+            <label><span class="name">timeout ms</span>
+              <input type="range" id="sTimeout" min="100" max="3000" value="1000" step="100">
+              <span class="val" id="sTimeoutVal">1000</span></label>
+          </div>
+          <div class="row-toolbar">
+            <button class="btn" id="btnSync">Run sync</button>
+          </div>
+          <div class="metrics" id="syncMetrics">
+            <div class="row"><span class="lbl">offset ms</span><span class="val" id="syncOffset">--</span></div>
+            <div class="row"><span class="lbl">rtt ms</span><span class="val" id="syncRtt">--</span></div>
+            <div class="row"><span class="lbl">rounds ok</span><span class="val" id="syncRounds">--</span></div>
+          </div>
+          <p class="note">
+            After sync completes, worker events on this page's inline Worker
+            can be plotted alongside main-thread events by subtracting
+            <code>offsetMs</code> from worker timestamps.
+          </p>
+        </div>
+      </div>
+    </div>
+  </section>
+</div>
+
+<script type="importmap">
+{
+  "imports": {
+    "@zakkster/lite-worker-profiler": "../WorkerProfiler.js"
+  }
+}
+</script>
+<script type="module">
+import {
+    createMessageProfiler, createSyncBuffer, syncClock
+} from '@zakkster/lite-worker-profiler';
+
+// ---------------------------------------------------------------------------
+// Cached DOM refs (module-init, never per-message)
+// ---------------------------------------------------------------------------
+
+const $tabs = document.getElementById('tabs');
+const $scenes = document.querySelectorAll('section.scene');
+const $scope = document.getElementById('scope');
+const $calCount = document.getElementById('calCount');
+const $calRange = document.getElementById('calRange');
+const $calWorker = document.getElementById('calWorker');
+const $msgRows = document.getElementById('msgRows');
+const $payloadChips = document.getElementById('payloadChips');
+const $btnSend = document.getElementById('btnSend');
+const $btnSend10 = document.getElementById('btnSend10');
+const $btnReset = document.getElementById('btnReset');
+const $sCount = document.getElementById('sCount');
+const $sBytes = document.getElementById('sBytes');
+const $sTotalClone = document.getElementById('sTotalClone');
+const $sAvgClone = document.getElementById('sAvgClone');
+const $sMaxClone = document.getElementById('sMaxClone');
+const $sAvgPost = document.getElementById('sAvgPost');
+const $sMaxPost = document.getElementById('sMaxPost');
+
+const $isoBanner = document.getElementById('isoBanner');
+const $ledSync = document.getElementById('ledSync');
+const $ledText = document.getElementById('ledText');
+const $sRounds = document.getElementById('sRounds');
+const $sRoundsVal = document.getElementById('sRoundsVal');
+const $sTimeout = document.getElementById('sTimeout');
+const $sTimeoutVal = document.getElementById('sTimeoutVal');
+const $btnSync = document.getElementById('btnSync');
+const $syncOffset = document.getElementById('syncOffset');
+const $syncRtt = document.getElementById('syncRtt');
+const $syncRounds = document.getElementById('syncRounds');
+
+// ---------------------------------------------------------------------------
+// Payloads -- module-scope constants, generated once so bytes are stable
+// across sends.
+// ---------------------------------------------------------------------------
+
+function makeBigJson() {
+    const arr = new Array(2000);
+    for (let i = 0; i < 2000; i++) arr[i] = { id: i, name: 'item-' + i, tags: ['a', 'b', 'c'], value: Math.random() };
+    return { type: 'big-json', items: arr };
+}
+
+const PAYLOADS = [
+    { key: 'tiny',      label: 'Tiny JSON',       hue: 168, kind: 'pass', make: () => ({ hello: 'world' }) },
+    { key: 'medium',    label: 'Medium JSON',     hue: 158, kind: 'pass', make: () => ({ users: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map(i => ({ id: i, name: 'u' + i })) }) },
+    { key: 'big',       label: 'Big JSON (~2k)',  hue: 68,  kind: 'warn', make: makeBigJson },
+    { key: 'buf-1m',    label: 'ArrayBuffer 1MB', hue: 190, kind: 'cyan', make: () => new ArrayBuffer(1024 * 1024) },
+    { key: 'buf-1m-t',  label: 'Transferable 1MB',hue: 300, kind: 'violet', make: () => new ArrayBuffer(1024 * 1024), transfer: true },
+    { key: 'nested',    label: 'Deep nested',     hue: 25,  kind: 'fail', make: () => {
+        let o = { leaf: true };
+        for (let i = 0; i < 50; i++) o = { child: o, i };
+        return o;
+    }}
+];
+
+let selPayloadIdx = 0;
+
+function buildPayloadChips() {
+    let html = '';
+    for (let i = 0; i < PAYLOADS.length; i++) {
+        const p = PAYLOADS[i];
+        html += '<button data-idx="' + i + '"' + (i === selPayloadIdx ? ' class="active"' : '') +
+            '><span class="dot ' + p.kind + '"></span>' + p.label + '</button>';
+    }
+    $payloadChips.innerHTML = html;
+}
+
+// ---------------------------------------------------------------------------
+// Inline Worker via Blob URL. Uses classic Worker syntax (no `type: 'module'`)
+// so it works from file:// as well as from any static server. The worker
+// echoes messages back so main can see them in the log.
+// ---------------------------------------------------------------------------
+
+const WORKER_SRC = `
+    self.onmessage = function (ev) {
+        var data = ev.data;
+        if (data && data.__probe === 'echo') {
+            // Echo the payload back so main sees a round-trip
+            self.postMessage({ __probe: 'echo-reply', tag: data.tag });
+            return;
+        }
+        // For anything else, just acknowledge
+        self.postMessage({ __probe: 'ack' });
+    };
+`;
+const workerBlob = new Blob([WORKER_SRC], { type: 'application/javascript' });
+const workerUrl = URL.createObjectURL(workerBlob);
+const worker = new Worker(workerUrl);
+$calWorker.textContent = 'up';
+
+// ---------------------------------------------------------------------------
+// Profiler + wrap the worker
+// ---------------------------------------------------------------------------
+
+const profiler = createMessageProfiler({ capacity: 512 });
+profiler.wrap(worker);
+
+let bufferedEcho = 0;
+worker.onmessage = function () { bufferedEcho++; };
+
+// ---------------------------------------------------------------------------
+// Send helpers -- build payload fresh per send so we get realistic clone cost
+// (structuredClone caches nothing at the caller level).
+// ---------------------------------------------------------------------------
+
+let messageLog = [];  // module-scope; drawn by render()
+
+function sendOne() {
+    const p = PAYLOADS[selPayloadIdx];
+    const data = p.make();
+    const before = profiler.count;
+    if (p.transfer) {
+        worker.postMessage({ __probe: 'echo', tag: p.key, payload: data }, [data]);
+    } else {
+        worker.postMessage({ __probe: 'echo', tag: p.key, payload: data });
+    }
+    // Grab the just-recorded entry to attach a display label
+    const msgs = profiler.getMessages();
+    const last = msgs[msgs.length - 1];
+    if (last && profiler.count > before) {
+        messageLog.push({ tag: p.label, bytes: last.bytes, cloneMs: last.cloneMs, postMs: last.postMs, timestamp: last.timestamp });
+        if (messageLog.length > 512) messageLog.shift();
+    }
+    updateAll();
+}
+
+$btnSend.addEventListener('click', sendOne);
+$btnSend10.addEventListener('click', () => { for (let i = 0; i < 10; i++) sendOne(); });
+$btnReset.addEventListener('click', () => {
+    profiler.reset();
+    messageLog.length = 0;
+    updateAll();
+});
+$payloadChips.addEventListener('click', (ev) => {
+    const btn = ev.target.closest('button[data-idx]');
+    if (!btn) return;
+    selPayloadIdx = +btn.dataset.idx;
+    buildPayloadChips();
+});
+
+// ---------------------------------------------------------------------------
+// Scope drawing -- one canvas showing clone and post as parallel bar tracks.
+// Not per-frame; only redrawn when a message is sent or reset. Zero
+// allocations on the drawing hot path (canvas ops only + a couple of
+// number-to-string conversions for the axis labels).
+// ---------------------------------------------------------------------------
+
+const DPR = Math.min(2, window.devicePixelRatio || 1);
+function fitScope() {
+    const r = $scope.getBoundingClientRect();
+    $scope.width = Math.max(1, Math.round(r.width * DPR));
+    $scope.height = Math.max(1, Math.round(r.height * DPR));
+}
+window.addEventListener('resize', () => { fitScope(); drawScope(); });
+
+function drawScope() {
+    const ctx = $scope.getContext('2d');
+    const W = $scope.width, H = $scope.height;
+    ctx.clearRect(0, 0, W, H);
+
+    // grid
+    ctx.strokeStyle = 'oklch(0.55 0.11 165 / 0.16)';
+    ctx.lineWidth = DPR;
+    ctx.beginPath();
+    for (let i = 1; i < 10; i++) {
+        const x = (i / 10) * W;
+        ctx.moveTo(x, 0); ctx.lineTo(x, H);
+    }
+    for (let j = 1; j < 4; j++) {
+        const y = (j / 4) * H;
+        ctx.moveTo(0, y); ctx.lineTo(W, y);
+    }
+    ctx.stroke();
+
+    const n = messageLog.length;
+    if (n === 0) return;
+
+    // determine ceiling for both traces
+    let ceil = 1;
+    for (let i = 0; i < n; i++) {
+        if (messageLog[i].cloneMs > ceil) ceil = messageLog[i].cloneMs;
+        if (messageLog[i].postMs > ceil) ceil = messageLog[i].postMs;
+    }
+    ceil *= 1.15;
+    $calRange.textContent = ceil.toFixed(2) + ' ms';
+
+    const barW = W / Math.max(60, n);
+    for (let i = 0; i < n; i++) {
+        const m = messageLog[i];
+        const x = (i / Math.max(60, n)) * W;
+        // clone bar (green)
+        const cloneH = (m.cloneMs / ceil) * H;
+        ctx.fillStyle = 'oklch(0.90 0.15 168 / 0.85)';
+        ctx.fillRect(x, H - cloneH, Math.max(1, barW * 0.45), cloneH);
+        // post bar (violet)
+        const postH = (m.postMs / ceil) * H;
+        ctx.fillStyle = 'oklch(0.73 0.17 300 / 0.85)';
+        ctx.fillRect(x + barW * 0.5, H - postH, Math.max(1, barW * 0.45), postH);
+    }
+}
+
+// ---------------------------------------------------------------------------
+// UI updates
+// ---------------------------------------------------------------------------
+
+function fmt(n, digits) { return n.toFixed(digits === undefined ? 2 : digits); }
+function fmtBytes(b) {
+    if (b >= 1024 * 1024) return (b / (1024 * 1024)).toFixed(1) + ' MB';
+    if (b >= 1024) return (b / 1024).toFixed(1) + ' KB';
+    return b + ' B';
+}
+
+function updateAll() {
+    drawScope();
+    updateSummary();
+    updateMsgTable();
+    $calCount.textContent = profiler.count;
+}
+
+function updateSummary() {
+    const s = profiler.summary();
+    $sCount.textContent = s.count;
+    $sBytes.textContent = fmtBytes(s.totalBytes);
+    $sTotalClone.textContent = fmt(s.totalCloneMs);
+    $sAvgClone.textContent = fmt(s.avgCloneMs);
+    $sMaxClone.textContent = fmt(s.maxCloneMs);
+    $sAvgPost.textContent = fmt(s.avgPostMs);
+    $sMaxPost.textContent = fmt(s.maxPostMs);
+}
+
+function updateMsgTable() {
+    const n = messageLog.length;
+    const cap = 16;
+    const first = Math.max(0, n - cap);
+    let html = '';
+    for (let i = n - 1; i >= first; i--) {
+        const m = messageLog[i];
+        html += '<tr>' +
+            '<td class="tag">' + m.tag + '</td>' +
+            '<td>' + fmtBytes(m.bytes) + '</td>' +
+            '<td class="val">' + fmt(m.cloneMs) + '</td>' +
+            '<td class="val">' + fmt(m.postMs) + '</td>' +
+            '</tr>';
+    }
+    $msgRows.innerHTML = html;
+}
+
+// ---------------------------------------------------------------------------
+// Clock sync scene
+// ---------------------------------------------------------------------------
+
+const isolated = typeof crossOriginIsolated === 'boolean' && crossOriginIsolated;
+const sabAvail = typeof SharedArrayBuffer !== 'undefined';
+
+if (!sabAvail) {
+    $isoBanner.className = 'banner';
+    $isoBanner.textContent = 'SharedArrayBuffer is not available in this browser context. Clock sync is unusable; the diagram below is illustrative only.';
+    $btnSync.disabled = true;
+} else if (!isolated) {
+    $isoBanner.className = 'banner';
+    $isoBanner.innerHTML = 'This page is not cross-origin-isolated, so SharedArrayBuffer works in a degraded / feature-detected way and Atomics.wait behaviour on the main thread is host-defined. For a real cross-thread sync, serve the demo with <code>Cross-Origin-Opener-Policy: same-origin</code> and <code>Cross-Origin-Embedder-Policy: require-corp</code>.';
+} else {
+    $isoBanner.className = 'banner ok';
+    $isoBanner.textContent = 'Cross-origin isolated: SharedArrayBuffer + Atomics ready.';
+}
+
+// Sync worker: inline the workerSyncClock protocol so we don't need module
+// resolution inside the worker.
+const SYNC_WORKER_SRC = `
+    var FLAG_IDLE = 0, FLAG_MAIN_READY = 1, FLAG_WORKER_DONE = 2;
+    var NOW = (typeof performance !== 'undefined' && performance.now)
+        ? function () { return performance.now(); }
+        : function () { return Date.now(); };
+
+    self.onmessage = function (ev) {
+        if (!ev.data || ev.data.type !== 'sync') return;
+        var sab = ev.data.sab;
+        var rounds = ev.data.rounds || 5;
+        var timeout = ev.data.timeoutMs || 1000;
+        var flags = new Int32Array(sab, 0, 2);
+        var times = new Float64Array(sab, 8);
+        for (var r = 0; r < rounds; r++) {
+            var result = Atomics.wait(flags, 0, FLAG_IDLE, timeout);
+            if (result === 'timed-out') continue;
+            if (Atomics.load(flags, 0) !== FLAG_MAIN_READY) continue;
+            var workerT = NOW();
+            times[1] = workerT;
+            Atomics.store(flags, 0, FLAG_WORKER_DONE);
+            Atomics.notify(flags, 0);
+            // Wait for main to acknowledge -- Atomics.wait (not busy-wait)
+            // so we can't miss a fast IDLE transition.
+            Atomics.wait(flags, 0, FLAG_WORKER_DONE, timeout);
+        }
+        self.postMessage({ type: 'sync-done' });
+    };
+`;
+const syncWorkerBlob = new Blob([SYNC_WORKER_SRC], { type: 'application/javascript' });
+const syncWorkerUrl = URL.createObjectURL(syncWorkerBlob);
+let syncWorker = null;
+
+let syncRoundsVal = +$sRounds.value;
+let syncTimeoutVal = +$sTimeout.value;
+
+$sRounds.addEventListener('input', () => { syncRoundsVal = +$sRounds.value; $sRoundsVal.textContent = syncRoundsVal; });
+$sTimeout.addEventListener('input', () => { syncTimeoutVal = +$sTimeout.value; $sTimeoutVal.textContent = syncTimeoutVal; });
+
+async function runSync() {
+    if (!sabAvail) return;
+    $btnSync.disabled = true;
+    $ledSync.className = 'led busy';
+    $ledText.textContent = 'SYNCING';
+
+    try {
+        const sab = createSyncBuffer();
+        if (!syncWorker) syncWorker = new Worker(syncWorkerUrl);
+
+        const done = new Promise((res) => {
+            const on = (ev) => { if (ev.data && ev.data.type === 'sync-done') { syncWorker.removeEventListener('message', on); res(); } };
+            syncWorker.addEventListener('message', on);
+        });
+
+        syncWorker.postMessage({ type: 'sync', sab, rounds: syncRoundsVal, timeoutMs: syncTimeoutVal });
+        const result = await syncClock(sab, { rounds: syncRoundsVal, timeoutMs: syncTimeoutVal });
+        await done;
+
+        $syncOffset.textContent = fmt(result.offsetMs, 4);
+        $syncRtt.textContent = fmt(result.rttMs, 4);
+        $syncRounds.textContent = result.rounds + ' / ' + syncRoundsVal;
+        $ledSync.className = 'led on';
+        $ledText.textContent = 'DONE';
+    } catch (err) {
+        $ledSync.className = 'led';
+        $ledText.textContent = 'ERROR';
+        $syncOffset.textContent = '--';
+    } finally {
+        $btnSync.disabled = false;
+    }
+}
+$btnSync.addEventListener('click', runSync);
+
+// ---------------------------------------------------------------------------
+// Tabs
+// ---------------------------------------------------------------------------
+
+$tabs.addEventListener('click', (ev) => {
+    const btn = ev.target.closest('button[data-scene]');
+    if (!btn) return;
+    const target = btn.dataset.scene;
+    const tabs = $tabs.querySelectorAll('button');
+    for (let i = 0; i < tabs.length; i++) tabs[i].classList.toggle('active', tabs[i] === btn);
+    for (let i = 0; i < $scenes.length; i++) $scenes[i].classList.toggle('active', $scenes[i].dataset.scene === target);
+    // Canvas has zero size until it's on-screen; refit after showing.
+    if (target === 'msg') { fitScope(); drawScope(); }
+});
+
+// ---------------------------------------------------------------------------
+// Init
+// ---------------------------------------------------------------------------
+
+fitScope();
+buildPayloadChips();
+updateAll();
+$sRoundsVal.textContent = syncRoundsVal;
+$sTimeoutVal.textContent = syncTimeoutVal;
+</script>
+</body>
+</html>
